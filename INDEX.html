@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header><h1>⚽ FIFA 26 · PABLO vs DIEGO</h1></header>
+<nav id="nav">
+  <button class="on" data-t="resumen">Resumen</button>
+  <button data-t="partidos">Partidos</button>
+  <button data-t="stats">Estadísticas</button>
+  <button data-t="nuevo">+ Nuevo</button>
+</nav>
+<main>
+<div id="msg"></div>
+
+<section id="resumen" class="on"></section>
+<section id="partidos"></section>
+<section id="stats"></section>
+
+<section id="nuevo">
+  <div class="card">
+    <h3>1 · Sube la captura (se rellena sola)</h3>
+    <label>¿Quién es el LOCAL en la captura? (el nombre que sale a la izquierda)</label>
+    <select id="local"><option>Pablo</option><option>Diego</option></select>
+    <label>Captura de estadísticas del partido</label>
+    <input type="file" id="foto" accept="image/*">
+    <button class="btn" onclick="leer(this)">🔍 Leer captura</button>
+  </div>
+  <div class="card">
+    <h3>2 · Revisa y guarda</h3>
+    <label>Fecha</label><input type="date" id="fecha">
+    <div class="grid2">
+      <div><label>Equipo local</label><input id="equipoL"></div>
+      <div><label>Equipo visitante</label><input id="equipoV"></div>
+      <div><label>Goles local</label><input type="number" id="golesL" value="0"></div>
+      <div><label>Goles visitante</label><input type="number" id="golesV" value="0"></div>
+      <div><label>Posesión local %</label><input type="number" id="posL"></div>
+      <div><label>Posesión visitante %</label><input type="number" id="posV"></div>
+      <div><label>Tiros local</label><input type="number" id="tirosL"></div>
+      <div><label>Tiros visitante</label><input type="number" id="tirosV"></div>
+      <div><label>Tiros a puerta local</label><input type="number" id="puertaL"></div>
+      <div><label>Tiros a puerta visitante</label><input type="number" id="puertaV"></div>
+      <div><label>Pases local</label><input type="number" id="pasesL"></div>
+      <div><label>Pases visitante</label><input type="number" id="pasesV"></div>
+      <div><label>Faltas local</label><input type="number" id="faltasL"></div>
+      <div><label>Faltas visitante</label><input type="number" id="faltasV"></div>
+      <div><label>Córners local</label><input type="number" id="cornersL"></div>
+      <div><label>Córners visitante</label><input type="number" id="cornersV"></div>
+    </div>
+    <div class="grid2">
+      <div><label>Mejor jugador del partido</label><input id="mvp"></div>
+      <div><label>¿De qué lado?</label><select id="mvpLado"><option value="local">Local</option><option value="visitante">Visitante</option></select></div>
+    </div>
+    <label>Goleadores</label>
+    <div id="golList"></div>
+    <button class="btn sec" onclick="addGol()">+ Añadir goleador</button>
+    <button class="btn" onclick="guardar(this)">💾 Guardar partido</button>
+  </div>
+</section>
+</main>
+
+<script>
+// ============ PEGA AQUÍ LA URL DE TU APPS SCRIPT (termina en /exec) ============
+const URL_APPS_SCRIPT = 'https://script.google.com/macros/s/AKfycbwai7zccAIIObjJAv67c0SbpVvR9c1ZgOHLgne8pBz4zMUHMgP882OmacS2gmL-7OCH/exec';
+// ================================================================================
+function api(accion, datos){
+  if(URL_APPS_SCRIPT.includes('PEGA_AQUI') || !URL_APPS_SCRIPT.endsWith('/exec'))
+    return Promise.reject(new Error('Falta pegar en index.html la URL de Apps Script (debe acabar en /exec).'));
+  return fetch(URL_APPS_SCRIPT, { method: 'POST', body: JSON.stringify({ accion, datos }) })
+    .then(r => r.json())
+    .then(r => { if(r.error) throw new Error(r.error); return r.data; })
+    .catch(e => {
+      if(e.message === 'Failed to fetch')
+        throw new Error('No se puede conectar con Apps Script. Revisa que la implementación tenga "Quién tiene acceso: Cualquier persona", que sea una versión nueva y que la URL acabe en /exec.');
+      throw e;
+    });
+}
+// Efecto de carga / éxito en los botones
+function cargando(btn, on){ if(btn){ btn.classList.toggle('cargando', on); } }
+function hecho(btn){ if(btn){ btn.classList.add('hecho'); setTimeout(() => btn.classList.remove('hecho'), 1200); } }
+let P = [];
+const $ = id => document.getElementById(id);
+const num = id => Number($(id).value) || 0;
+const CAMPOS = ['equipoL','equipoV','golesL','golesV','posL','posV','tirosL','tirosV','puertaL','puertaV','pasesL','pasesV','faltasL','faltasV','cornersL','cornersV','mvp'];
+
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button,section').forEach(e => e.classList.remove('on'));
+  b.classList.add('on'); $(b.dataset.t).classList.add('on');
+});
+$('fecha').valueAsDate = new Date();
+function msg(t){ $('msg').textContent = t; }
+function cargar(){
+  api('getPartidos').then(d => { P = d; pintar(); }).catch(e => msg(e.message));
+}
+cargar();
+
+// ---------- análisis de la captura ----------
+function reducir(file){
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1400 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = img.width * k; c.height = img.height * k;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      res(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+    };
+    img.src = URL.createObjectURL(file);
+  });
+}
+async function leer(btn){
+  const f = $('foto').files[0];
+  if(!f){ msg('Elige primero una captura'); return; }
+  msg('Leyendo captura… (unos segundos)');
+  cargando(btn, true);
+  const b64 = await reducir(f);
+  api('analizarCaptura', { b64, mime: 'image/jpeg' }).then(d => {
+    CAMPOS.forEach(c => { if(d[c] !== undefined) $(c).value = d[c]; });
+    if(d.mvpLado) $('mvpLado').value = d.mvpLado;
+    $('golList').innerHTML = '';
+    (d.goleadores || []).forEach(g => addGol(g));
+    msg('✅ Listo. Revisa los datos y pulsa Guardar.');
+    cargando(btn, false); hecho(btn);
+  }).catch(e => { cargando(btn, false); msg('Error: ' + e.message); });
+}
+function addGol(g){
+  g = g || {jugador:'', lado:'local', goles:1, penaltis:0};
+  const d = document.createElement('div'); d.className = 'grid3';
+  d.innerHTML = `<input placeholder="Jugador" value="${g.jugador}">
+    <select><option value="local">Local</option><option value="visitante">Visitante</option></select>
+    <input type="number" min="1" placeholder="Goles" title="Goles totales" value="${g.goles}">
+    <input type="number" min="0" placeholder="Penalti" title="De ellos, de penalti" value="${g.penaltis || 0}"><button class="x" onclick="this.parentNode.remove()">✕</button>`;
+  d.querySelector('select').value = g.lado;
+  $('golList').appendChild(d);
+}
+function guardar(btn){
+  const L = $('local').value, V = L === 'Pablo' ? 'Diego' : 'Pablo';
+  const p = {fecha: $('fecha').value, local: L, visitante: V, mvpLado: $('mvpLado').value, goleadores: []};
+  CAMPOS.forEach(c => p[c] = ['equipoL','equipoV','mvp'].includes(c) ? $(c).value : num(c));
+  $('golList').querySelectorAll('.grid3').forEach(r => {
+    const i = r.querySelectorAll('input'), s = r.querySelector('select');
+    if(i[0].value.trim()) p.goleadores.push({jugador: i[0].value.trim(), lado: s.value, goles: Number(i[1].value) || 1, penaltis: Number(i[2].value) || 0});
+  });
+  msg('Guardando…');
+  cargando(btn, true);
+  api('guardarPartido', p).then(d => {
+    P = d; pintar(); msg('✅ Partido guardado');
+    $('golList').innerHTML = ''; $('foto').value = '';
+    cargando(btn, false); hecho(btn);
+  }).catch(e => { cargando(btn, false); msg('Error: ' + e.message); });
+}
+function borrar(id){
+  if(!confirm('¿Borrar este partido?')) return;
+  api('borrarPartido', id).then(d => { P = d; pintar(); }).catch(e => msg(e.message));
+}
+
+// ---------- estadísticas ----------
+const dueno = (p, lado) => lado === 'local' ? p.local : p.visitante;
+function ganador(p){ return p.golesL > p.golesV ? p.local : p.golesL < p.golesV ? p.visitante : null; }
+function pintar(){
+  let wP = 0, wD = 0, emp = 0, gP = 0, gD = 0;
+  const gol = {Pablo:{}, Diego:{}}, mvp = {Pablo:{}, Diego:{}}, penT = {Pablo:0, Diego:0};
+  P.forEach(p => {
+    const g = ganador(p);
+    if(g === 'Pablo') wP++; else if(g === 'Diego') wD++; else emp++;
+    gP += p.local === 'Pablo' ? p.golesL : p.golesV;
+    gD += p.local === 'Diego' ? p.golesL : p.golesV;
+    (p.goleadores || []).forEach(x => {
+      const o = dueno(p, x.lado), pen = Math.min(x.penaltis || 0, x.goles);
+      const g = gol[o][x.jugador] || (gol[o][x.jugador] = {t: 0, pen: 0});
+      g.t += x.goles; g.pen += pen; penT[o] += pen;
+    });
+    if(p.mvp){
+      const o = dueno(p, p.mvpLado);
+      const m = mvp[o][p.mvp] || (mvp[o][p.mvp] = {n: 0, partidos: []});
+      m.n++; m.partidos.push(p);
+    }
+  });
+  const topG = o => Object.entries(o).sort((a, b) => b[1].t - a[1].t);
+  const topM = o => Object.entries(o).sort((a, b) => b[1].n - a[1].n);
+  const lider = wP === wD ? 'Empatados' : (wP > wD ? 'Pablo' : 'Diego') + ' va ganando';
+
+  $('resumen').innerHTML = `
+  <div class="card"><h3>Marcador histórico · ${P.length} partidos</h3>
+    <div class="vs"><div class="p"><b>${wP}</b>Pablo</div><div class="mut">${emp} empates</div><div class="d"><b>${wD}</b>Diego</div></div>
+    <p class="acc" style="text-align:center">${P.length ? lider : 'Aún no hay partidos'}</p></div>
+  <div class="card"><h3>Goles totales</h3>${barra('Pablo', gP, 'Diego', gD)}</div>
+  <div class="grid2">
+    <div class="card"><h3>Máx. goleador Pablo</h3>${topTxt(topG(gol.Pablo))}</div>
+    <div class="card"><h3>Máx. goleador Diego</h3>${topTxt(topG(gol.Diego))}</div>
+  </div>`;
+
+  $('partidos').innerHTML = P.length ? P.slice().reverse().map(p => `
+  <div class="card" id="p-${p.id}"><div class="partido">
+    <div><b>${p.local}</b> <span class="mut">${p.equipoL}</span></div>
+    <div class="m">${p.golesL} - ${p.golesV}</div>
+    <div style="text-align:right"><b>${p.visitante}</b> <span class="mut">${p.equipoV}</span></div></div>
+    <div class="mut">${p.fecha} · ⭐ ${p.mvp || '—'}</div>
+    ${barra(p.posL + '%', p.posL, p.posV + '%', p.posV, 'Posesión')}
+    ${barra(p.tirosL, p.tirosL, p.tirosV, p.tirosV, 'Tiros')}
+    ${barra(p.puertaL, p.puertaL, p.puertaV, p.puertaV, 'A puerta')}
+    ${barra(p.pasesL, p.pasesL, p.pasesV, p.pasesV, 'Pases')}
+    ${barra(p.faltasL, p.faltasL, p.faltasV, p.faltasV, 'Faltas')}
+    ${barra(p.cornersL, p.cornersL, p.cornersV, p.cornersV, 'Córners')}
+    <div class="mut">⚽ ${(p.goleadores || []).map(x => x.jugador + ' ×' + x.goles + (x.penaltis ? ' (' + x.penaltis + ' de penalti)' : '')).join(', ') || '—'}</div>
+    <button class="x" onclick="borrar('${p.id}')">🗑 borrar</button></div>`).join('') : '<div class="card">Sin partidos todavía.</div>';
+
+  const resGoles = n => {
+    const t = n === 'Pablo' ? gP : gD, pen = penT[n], c = n === 'Pablo' ? 'p' : 'd';
+    return `<div class="card"><h3>${n} · goles totales</h3>
+      <div class="tot"><div class="tot-n ${c}">${t}</div>
+        <div class="tot-der"><div>🎯 <b>${pen}</b> de penalti</div><div>⚽ <b>${t - pen}</b> normales</div></div></div></div>`;
+  };
+  const tablaG = (n, o) => `<div class="card"><h3>Goleadores de ${n}</h3><table>
+    <tr><th>Jugador</th><th>Goles</th><th>Penalti</th><th>Normales</th></tr>
+    ${topG(o).slice(0, 10).map(([j, g]) => `<tr><td>${j}</td><td><b>${g.t}</b></td><td>${g.pen}</td><td>${g.t - g.pen}</td></tr>`).join('') || '<tr><td colspan="4">—</td></tr>'}
+    </table></div>`;
+  const tablaM = (n, o) => `<div class="card"><h3>Mejores jugadores del partido de ${n}</h3><table>
+    ${topM(o).slice(0, 10).map(([j, m]) => `<tr><td><b>⭐ ${j}</b> <span class="mut">× ${m.n}</span>
+      ${m.partidos.map(p => `<a class="lnk" onclick="irPartido('${p.id}')">${p.local} ${p.golesL}-${p.golesV} ${p.visitante} · ${p.fecha}</a>`).join('')}</td></tr>`).join('') || '<tr><td>—</td></tr>'}
+    </table></div>`;
+  $('stats').innerHTML = `<div class="grid2">${resGoles('Pablo')}${resGoles('Diego')}</div>` +
+    tablaG('Pablo', gol.Pablo) + tablaG('Diego', gol.Diego) + tablaM('Pablo', mvp.Pablo) + tablaM('Diego', mvp.Diego);
+}
+function irPartido(id){
+  document.querySelector('nav button[data-t="partidos"]').click();
+  const el = $('p-' + id);
+  if(el){
+    el.scrollIntoView({behavior: 'smooth', block: 'center'});
+    el.classList.add('resalta'); setTimeout(() => el.classList.remove('resalta'), 2500);
+  }
+}
+function topTxt(t){ return t.length ? `<b>${t[0][0]}</b><br>${t[0][1].t} goles` : '—'; }
+function barra(a, na, b, nb, titulo){
+  const tot = (na + nb) || 1;
+  return `${titulo ? `<div class="mut" style="text-align:center">${titulo}</div>` : ''}
+  <div class="bar"><span>${a}</span><div class="t"><i style="width:${na / tot * 100}%;background:var(--p)"></i><i style="width:${nb / tot * 100}%;background:var(--d)"></i></div><span>${b}</span></div>`;
+}
+</script>
+</body>
+</html>
